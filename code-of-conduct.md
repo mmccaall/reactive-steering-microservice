@@ -13,6 +13,7 @@ Everyone gets involved through regular meetings locally or online, also by regul
 ## How do we ensure knowledge transfer among our team members?
 
 All communications made in person or on other platforms should be summarized and sent as a “for your information” in the discord servers FYI channel if relevant. Regular checkups on code progression for features/source code on the GitLab repository.
+To prevent the FYI cahnnel from being over used or spammed, the messages sent in this chat would be limited to about one or two updates per day. Also only send updates if they are of any use for the other team members.
 
 ## What is our usual communication plan?
 
