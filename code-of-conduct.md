@@ -1,4 +1,4 @@
-#Code of conduct – Group 9 
+# Code of conduct – Group 9 
 
 ## How do we plan to collaborate?
 
