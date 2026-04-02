@@ -7,5 +7,5 @@ int main(int argc, char** argv) {
         PrimeChecker pc;
         std::cout << "Calmis, Dorin; " << number << " is a prime number? " << pc.isPrime(number) << std::endl;
     }
-    return 0;
+    return 0; // TEST
 }
