@@ -1,5 +1,52 @@
 # 2026-group-09
 
+## 1. Set up the project
+
+clone repository from remote:
+```
+git clone [PROJECT_LINK]
+```
+change directories to the project folder:
+```
+cd [PROJECT_FOLDER]
+```
+to build the project :
+1. make target directory for build
+    ```
+    mkdir build
+    ```
+2. change directory to the `build` directory
+    ```
+    cd build
+    ```
+3. run `cmake` to generate build system
+    ```
+    cmake ..
+    ```
+4. run `make` to build the actual executable
+    ```
+    make
+    ```
+
+## 2. Team work guidelines
+
+### Adding new features:
+Branch from `main` → develop → open pull request → code review → merge
+
+### Fixing unexpected behaviour in existing features:
+Replicate issue → create fix branch → implement fix → open pull request with clear description of root cause and solution → code review → merge
+
+## 3. Commit message guidelines
+
+making a commit:
+
+`git commit -m "#1 [COMMIT MESSAGE]"`
+
+where:
+
+`#1` – number of the issue/feature (linked to GitLab issues)
+
+`[COMMIT MESSAGE]` – explanation of the changes and additions of the commit
 
 
 ## Getting started
