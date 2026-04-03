@@ -30,3 +30,4 @@ where:
 
 `[COMMIT MESSAGE]` – explanation of the changes and additions of the commit
 
+Commit messages use the imperative mood (e.g., "Add feature", not "Added feature”). Subject lines limited to ~50 characters.
