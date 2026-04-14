@@ -3,7 +3,7 @@
 bool PrimeChecker::isPrime(uint16_t n) {
     bool retVal{true};
     if (2==n){
-        retVal = false;
+        retVal = true;
     }
     else if (n<2 || 0 == n%2) {
         retVal = false;
