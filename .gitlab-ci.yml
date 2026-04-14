@@ -1,0 +1,49 @@
+# Copyright (C) 2026 Christian Berger
+# This configuration handles CI/CD for the DIT638 project.
+
+image: docker:19.03.3
+
+variables:
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+
+services:
+  - name: docker:19.03.3-dind
+
+stages:
+  - build
+  - deploy
+
+# Log in to the Docker registry before running scripts
+before_script:
+  - docker info
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+
+# Task: Build and test on any push except for new releases (tags)
+build-and-test:
+  tags:
+    - docker-build
+  stage: build
+  script:
+    - docker build -f Dockerfile .
+  rules:
+    # Requirement: Do not run on tags (new releases)
+    - if: $CI_COMMIT_TAG
+      when: never
+    # Requirement: Run on any push to any branch
+    - if: $CI_COMMIT_BRANCH
+
+# Task: Deploy only when a new release tag follows semantic versioning vX.Y.Z
+release:
+  tags:
+    - docker-build
+  stage: deploy
+  script:
+    - docker build -f Dockerfile -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" .
+    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"
+  rules:
+    # Requirement: Only execute for tags matching the pattern vX.Y.Z
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: on_success
+    # Requirement: Do not execute for any other condition
+    - when: never
