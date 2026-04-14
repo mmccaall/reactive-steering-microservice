@@ -1,103 +1,49 @@
-
-# Copyright (C) 2026  Christian Berger
-
-#
-
-# This program is free software: you can redistribute it and/or modify
-
-# it under the terms of the GNU General Public License as published by
-
-# the Free Software Foundation, either version 3 of the License, or
-
-# (at your option) any later version.
-
-#
-
-# This program is distributed in the hope that it will be useful,
-
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-
-# GNU General Public License for more details.
-
-#
-
-# You should have received a copy of the GNU General Public License
-
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
-
-
-# Which Docker image shall be used on the GitLab runner?
+# Copyright (C) 2026 Christian Berger
+# This configuration handles CI/CD for the DIT638 project.
 
 image: docker:19.03.3
 
-
-
-# Details about how to connect to the Docker service to run this build.
-
 variables:
-
   DOCKER_HOST: tcp://docker:2375
-
   DOCKER_TLS_CERTDIR: ""
 
-
-
 services:
-
   - name: docker:19.03.3-dind
 
-
-
 stages:
-
   - build
-
   - deploy
 
-
-
-# Display information before we start the build.
-
+# Log in to the Docker registry before running scripts
 before_script:
-
   - docker info
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
 
-  - docker login -u  -p  
-
-
-
-# This section describes what shall be done to build and test the project.
-
+# Task: Build and test on any push except for new releases (tags)
 build-and-test:
-
   tags:
-
     - docker-build
-
   stage: build
-
   script:
-
     - docker build -f Dockerfile .
+  rules:
+    # Requirement: Do not run on tags (new releases)
+    - if: $CI_COMMIT_TAG
+      when: never
+    # Requirement: Run on any push to any branch
+    - if: $CI_COMMIT_BRANCH
 
-
-
-# This section describes what shall be done to deploy artefacts from the project.
-
+# Task: Deploy only when a new release tag follows semantic versioning vX.Y.Z
 release:
-
   tags:
-
     - docker-build
-
   stage: deploy
-
   script:
-
-    - docker build -f Dockerfile -t "":"" .
-
-    - docker push "":""
-
+    - docker build -f Dockerfile -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" .
+    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"
+  rules:
+    # Requirement: Only execute for tags matching the pattern vX.Y.Z
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: on_success
+    # Requirement: Do not execute for any other condition
+    - when: never
