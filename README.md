@@ -1,5 +1,7 @@
 # 2026-group-09
 
+[![pipeline status](https://git.chalmers.se/courses/dit638/students/2026-group-09/badges/main/pipeline.svg)](https://git.chalmers.se/courses/dit638/students/2026-group-09/-/pipelines)
+
 ## 1. Set up the project
 
 clone repository from remote:
