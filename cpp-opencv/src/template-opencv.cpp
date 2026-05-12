@@ -83,14 +83,87 @@ int32_t main(int32_t argc, char **argv) {
                     cv::Mat wrapped(HEIGHT, WIDTH, CV_8UC4, sharedMemory->data());
                     img = wrapped.clone();
                 }
-                // TODO: Here, you can add some code to check the sampleTimePoint when the current frame was captured.
+                // (here, you can add some code to check the sampleTimePoint when the current frame was captured)
                 sharedMemory->unlock();
 
-                // TODO: Do something with the frame.
-                // Example: Draw a red rectangle and display image.
-                cv::rectangle(img, cv::Point(50, 50), cv::Point(100, 100), cv::Scalar(0,0,255));
+                // Region of interest:
+                // Region 1: 50% to 83% of height (full width)
+                int startY1 = static_cast<int>(img.rows * 0.50);
+                int endY1 = static_cast<int>(img.rows * 0.83);
+                cv::Rect roi1(0, startY1, img.cols, endY1 - startY1);
+                cv::Mat region1 = img(roi1);  // Lightweight view
 
-                // If you want to access the latest received ground steering, don't forget to lock the mutex:
+                // Region 2: 83% to 100% of height - IGNORE middle bottom (X: 50-60%)
+                int startY2 = static_cast<int>(img.rows * 0.83);
+                int endY2 = img.rows;  // 100%
+                int height2 = endY2 - startY2;
+                
+                // Left part: 0% to 50% width
+                int startX_Left = 0;
+                int endX_Left = static_cast<int>(img.cols * 0.50);
+                cv::Rect roi2_Left(startX_Left, startY2, endX_Left - startX_Left, height2);
+                cv::Mat region2_Left = img(roi2_Left);
+                
+                // Right part: 70% to 100% width
+                int startX_Right = static_cast<int>(img.cols * 0.70);
+                int endX_Right = img.cols;
+                cv::Rect roi2_Right(startX_Right, startY2, endX_Right - startX_Right, height2);
+                cv::Mat region2_Right = img(roi2_Right);
+
+                // Create a mask to visualize all regions at once
+                cv::Mat mask = cv::Mat::zeros(img.size(), CV_8UC1);
+
+                // Fill region 1 (50-85% height, FULL width)
+                cv::rectangle(mask, roi1, cv::Scalar(255), cv::FILLED);
+
+                // Fill region 2 LEFT (bottom-left: 0-50% width)
+                cv::rectangle(mask, roi2_Left, cv::Scalar(255), cv::FILLED);
+                
+                // Fill region 2 RIGHT (bottom-right: 60-100% width)
+                cv::rectangle(mask, roi2_Right, cv::Scalar(255), cv::FILLED);
+
+                // ===== COLOR FILTERING =====
+                // Process ONLY the regions
+                cv::Mat yellow_mask = cv::Mat::zeros(img.size(), CV_8UC1);
+                cv::Mat blue_mask = cv::Mat::zeros(img.size(), CV_8UC1);
+                
+                // Define color ranges HSV 
+                cv::Scalar blue_lower(85, 100, 30); // 
+                cv::Scalar blue_upper(140, 255, 255); // 
+                cv::Scalar yellow_lower(10, 0, 125);
+                cv::Scalar yellow_upper(35, 255, 255);
+                
+                // Process region1 (50-85% height, full width)
+                cv::Mat hsv1;
+                cv::cvtColor(region1, hsv1, cv::COLOR_BGR2HSV);
+                cv::Mat yellow1, blue1;
+                cv::inRange(hsv1, yellow_lower, yellow_upper, yellow1);
+                cv::inRange(hsv1, blue_lower, blue_upper, blue1);
+                yellow1.copyTo(yellow_mask(roi1));
+                blue1.copyTo(blue_mask(roi1));
+                
+                // Process region2_Left (bottom-left: 0-50% width)
+                cv::Mat hsv2_left;
+                cv::cvtColor(region2_Left, hsv2_left, cv::COLOR_BGR2HSV);
+                cv::Mat yellow2_left, blue2_left;
+                cv::inRange(hsv2_left, yellow_lower, yellow_upper, yellow2_left);
+                cv::inRange(hsv2_left, blue_lower, blue_upper, blue2_left);
+                yellow2_left.copyTo(yellow_mask(roi2_Left));
+                blue2_left.copyTo(blue_mask(roi2_Left));
+                
+                // Process region2_Right (bottom-right: 60-100% width)
+                cv::Mat hsv2_right;
+                cv::cvtColor(region2_Right, hsv2_right, cv::COLOR_BGR2HSV);
+                cv::Mat yellow2_right, blue2_right;
+                cv::inRange(hsv2_right, yellow_lower, yellow_upper, yellow2_right);
+                cv::inRange(hsv2_right, blue_lower, blue_upper, blue2_right);
+                yellow2_right.copyTo(yellow_mask(roi2_Right));
+                blue2_right.copyTo(blue_mask(roi2_Right));
+                
+                // ==== IDENTIFY OBJECTS ====
+
+
+
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
                     std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
@@ -98,7 +171,12 @@ int32_t main(int32_t argc, char **argv) {
 
                 // Display image on your screen.
                 if (VERBOSE) {
-                    cv::imshow(sharedMemory->name().c_str(), img);
+                    // cv::imshow(sharedMemory->name().c_str(), img);
+                    // cv::waitKey(1);
+
+                    // Show the binary mask directly (white = detected)
+                    cv::imshow("Yellow Mask", yellow_mask);
+                    cv::imshow("Blue Mask", blue_mask);
                     cv::waitKey(1);
                 }
             }
