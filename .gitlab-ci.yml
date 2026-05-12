@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christian Berger
 # This configuration handles CI/CD for the DIT638 project with multi-platform support.
 
+# Use a custom image with buildx pre-installed
+# docker:19.03.3 image uses Alpine Linux, so we use apk add instead of apt-get
 image: docker:19.03.3
 
 variables:
@@ -18,7 +20,7 @@ stages:
 before_script:
   - docker info
   - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-  - export DOCKER_CLI_EXPERIMENTAL=enabled # ADDED: Enable Docker CLI experimental features (used for buildx, but we won't use buildx in pipeline)
+  - export DOCKER_CLI_EXPERIMENTAL=enabled
 
 # Task: Build and test on any push except for new releases (tags)
 build-and-test:
@@ -26,7 +28,7 @@ build-and-test:
     - docker-build
   stage: build
   script:
-    - docker build -f cpp-opencv/Dockerfile -t test:latest cpp-opencv/  # Build only for current platform (amd64)
+    - docker build -f cpp-opencv/Dockerfile -t test:latest cpp-opencv/   # Build only for current platform (amd64)
   rules:
     # Requirement: Do not run on tags (new releases)
     - if: $CI_COMMIT_TAG
@@ -39,12 +41,20 @@ release:
   tags:
     - docker-build
   stage: deploy
+  before_script:
+    # Install QEMU for hardware emulation (same as your assignment)
+    - apk add --no-cache qemu-arm-static qemu-aarch64-static qemu-user-static
+    # Enable binfmt support for running emulated binaries
+    - docker run --privileged --rm tonistiigi/binfmt --install all
+    # Install buildx plugin (same as your assignment)
+    - mkdir -p ~/.docker/cli-plugins/
+    - wget -q https://github.com/docker/buildx/releases/download/v0.7.1/buildx-v0.7.1.linux-amd64 -O ~/.docker/cli-plugins/docker-buildx
+    - chmod +x ~/.docker/cli-plugins/docker-buildx
+    # Create and bootstrap builder (same as your assignment)
+    - docker buildx create --name platformbuilder --use
+    - docker buildx inspect --bootstrap
   script:
-    # Create and bootstrap a multi-platform builder
-    - docker buildx create --use   # Create default builder without --name flag
-    - docker buildx inspect --bootstrap   # Bootstrap the builder
-    
-    # Build and push multi-platform image directly using buildx
+    # Build and push multi-platform image using buildx
     - docker buildx build -f cpp-opencv/Dockerfile 
         --platform linux/amd64,linux/arm64 
         --tag "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" 
