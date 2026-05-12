@@ -161,7 +161,40 @@ int32_t main(int32_t argc, char **argv) {
                 blue2_right.copyTo(blue_mask(roi2_Right));
                 
                 // ==== IDENTIFY OBJECTS ====
+                // Data structures to hold the contours
+                std::vector<std::vector<cv::Point>> contours;
+                std::vector<cv::Vec4i> hierarchy;
 
+                // Find contours on the yellow mask
+                // RETR_EXTERNAL gets only the outer boundaries (ignores holes inside objects)
+                // CHAIN_APPROX_SIMPLE compresses horizontal/vertical/diagonal segments to save memory
+                cv::findContours(yellow_mask, contours, hierarchy, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+                
+                for (size_t i = 0; i < contours.size(); i++) {
+                    // 1. Calculate area to filter out noise
+                    double area = cv::contourArea(contours[i]);
+                    // Small blobs are ignored as noise. Larger blobs are real cones.
+                    if (area > 200) { // Adjust this threshold based on how far away the cones are
+                        
+                        // 2. Draw the exact outline of the shape (Yellow color, thickness 2)
+                        cv::drawContours(img, contours, static_cast<int>(i), cv::Scalar(0, 255, 255), 2);
+
+                        // 3. Calculate the center point (Centroid) using Image Moments
+                        cv::Moments M = cv::moments(contours[i]);
+                        //m00 is the total area, m10/m00 gives the X centroid, m01/m00 gives Y.
+                        if (M.m00 != 0) { // Prevent divide-by-zero
+                            int cx = static_cast<int>(M.m10 / M.m00); // cx is the X-coordinate of  object's center! 
+                            int cy = static_cast<int>(M.m01 / M.m00);
+                            
+                            // Draw a small red dot at the center of the object
+                            cv::circle(img, cv::Point(cx, cy), 5, cv::Scalar(0, 0, 255), -1);
+                        }
+                        
+                        // Optional: If you still want a box around the shape, you can add this:
+                        cv::Rect boundingBox = cv::boundingRect(contours[i]);
+                        cv::rectangle(img, boundingBox, cv::Scalar(0, 200, 255), 1);
+                    }
+                }
 
 
                 {
@@ -171,8 +204,8 @@ int32_t main(int32_t argc, char **argv) {
 
                 // Display image on your screen.
                 if (VERBOSE) {
-                    // cv::imshow(sharedMemory->name().c_str(), img);
-                    // cv::waitKey(1);
+                     cv::imshow(sharedMemory->name().c_str(), img);
+                     cv::waitKey(1);
 
                     // Show the binary mask directly (white = detected)
                     cv::imshow("Yellow Mask", yellow_mask);
