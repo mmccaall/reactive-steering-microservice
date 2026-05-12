@@ -41,8 +41,8 @@ release:
   stage: deploy
   script:
     # Create and bootstrap a multi-platform builder
-    - docker buildx create --name platformbuilder --use --driver docker-container   # Create buildx builder
-    - docker buildx inspect --bootstrap   # Bootstrap the builder with QEMU emulators
+    - docker buildx create --use   # Create default builder without --name flag
+    - docker buildx inspect --bootstrap   # Bootstrap the builder
     
     # Build and push multi-platform image directly using buildx
     - docker buildx build -f cpp-opencv/Dockerfile 
