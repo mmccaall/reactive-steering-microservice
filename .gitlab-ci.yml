@@ -1,5 +1,6 @@
 # Copyright (C) 2026 Christian Berger
 # This configuration handles CI/CD for the DIT638 project.
+# Added multi-platform support.
 
 image: docker:19.03.3
 
@@ -18,6 +19,7 @@ stages:
 before_script:
   - docker info
   - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  - export DOCKER_CLI_EXPERIMENTAL=enabled # ADDED: Enable Docker CLI experimental features for buildx
 
 # Task: Build and test on any push except for new releases (tags)
 build-and-test:
@@ -25,7 +27,10 @@ build-and-test:
     - docker-build
   stage: build
   script:
-    - docker build -f cpp-opencv/Dockerfile cpp-opencv/
+    - docker buildx create --name platformbuilder --use --driver docker-container   # ADDED: Create multi-platform builder
+    - docker buildx inspect --bootstrap                                              # ADDED: Bootstrap builder with QEMU emulators
+    - docker buildx build -f cpp-opencv/Dockerfile --platform linux/amd64,linux/arm64 -t test:latest --load .   # CHANGED: Added --platform for multi-arch
+    # - docker build -f cpp-opencv/Dockerfile cpp-opencv/ # PREVIOUS
   rules:
     # Requirement: Do not run on tags (new releases)
     - if: $CI_COMMIT_TAG
@@ -34,13 +39,19 @@ build-and-test:
     - if: $CI_COMMIT_BRANCH
 
 # Task: Deploy only when a new release tag follows semantic versioning vX.Y.Z
+# ADDED: Deploy multi-platform images when a new release tag follows semantic versioning vX.Y.Z
 release:
   tags:
     - docker-build
   stage: deploy
   script:
-    - docker build -f cpp-opencv/Dockerfile -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" .
-    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"
+    - docker buildx create --name platformbuilder --use --driver docker-container   # ADDED: Create multi-platform builder
+    - docker buildx inspect --bootstrap                                              # ADDED: Bootstrap builder with QEMU emulators
+    - docker buildx build -f cpp-opencv/Dockerfile                                   # CHANGED: Replaced docker build + push with buildx
+        --platform linux/amd64,linux/arm64                                           # ADDED: Multi-platform support
+        --tag "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" 
+        --tag "$CI_REGISTRY_IMAGE":latest                                            # ADDED: Also tag as latest
+        --push .                                                                     # CHANGED: --push replaces separate docker push
   rules:
     # Requirement: Only execute for tags matching the pattern vX.Y.Z
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
