@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Christian Berger
-# This configuration handles CI/CD for the DIT638 project.
+# This configuration handles CI/CD for the DIT638 project with multi-platform support.
 
 image: docker:19.03.3
 
@@ -18,6 +18,7 @@ stages:
 before_script:
   - docker info
   - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  - export DOCKER_CLI_EXPERIMENTAL=enabled # ADDED: Enable Docker CLI experimental features (used for buildx, but we won't use buildx in pipeline)
 
 # Task: Build and test on any push except for new releases (tags)
 build-and-test:
@@ -25,7 +26,7 @@ build-and-test:
     - docker-build
   stage: build
   script:
-    - docker build -f cpp-opencv/Dockerfile cpp-opencv/
+    - docker build -f cpp-opencv/Dockerfile -t test:latest cpp-opencv/  # Build only for current platform (amd64)
   rules:
     # Requirement: Do not run on tags (new releases)
     - if: $CI_COMMIT_TAG
@@ -33,14 +34,28 @@ build-and-test:
     # Requirement: Run on any push to any branch
     - if: $CI_COMMIT_BRANCH
 
-# Task: Deploy only when a new release tag follows semantic versioning vX.Y.Z
+# Task: Deploy multi-platform images when a new release tag follows semantic versioning vX.Y.Z
 release:
   tags:
     - docker-build
   stage: deploy
   script:
-    - docker build -f cpp-opencv/Dockerfile -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" .
-    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"
+    # Build for linux/amd64 (Intel/AMD x86_64)
+    - docker build -f cpp-opencv/Dockerfile --platform linux/amd64 -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-amd64 -t "$CI_REGISTRY_IMAGE":latest-amd64 cpp-opencv/   # Build amd64 with context cpp-opencv/
+    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-amd64   # Push amd64 image
+    - docker push "$CI_REGISTRY_IMAGE":latest-amd64   # Push latest-amd64 tag
+    
+    # Build for linux/arm64 (ARM64 platforms)
+    - docker build -f cpp-opencv/Dockerfile --platform linux/arm64 -t "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-arm64 -t "$CI_REGISTRY_IMAGE":latest-arm64 cpp-opencv/   # Build arm64 with context cpp-opencv/
+    - docker push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-arm64   # Push arm64 image
+    - docker push "$CI_REGISTRY_IMAGE":latest-arm64   # Push latest-arm64 tag
+    
+    # Create and push multi-arch manifest (users can pull with original tag and Docker auto-selects correct platform)
+    - docker manifest create "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-amd64 "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"-arm64   # Create multi-arch manifest for version tag
+    - docker manifest push "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG"   # Push multi-arch manifest
+    
+    - docker manifest create "$CI_REGISTRY_IMAGE":latest "$CI_REGISTRY_IMAGE":latest-amd64 "$CI_REGISTRY_IMAGE":latest-arm64   # Create manifest for latest
+    - docker manifest push "$CI_REGISTRY_IMAGE":latest   # Push latest manifest
   rules:
     # Requirement: Only execute for tags matching the pattern vX.Y.Z
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
