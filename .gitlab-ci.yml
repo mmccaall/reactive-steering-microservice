@@ -1,68 +1,65 @@
 # Copyright (C) 2026 Christian Berger
 # This configuration handles CI/CD for the DIT638 project with multi-platform support.
 
-# Use a custom image with buildx pre-installed
-# docker:19.03.3 image uses Alpine Linux, so we use apk add instead of apt-get
-image: docker:19.03.3
+image: docker:19.03.5
 
 variables:
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
+  DOCKER_CLI_EXPERIMENTAL: enabled
+  BUILDX_URL: https://github.com/docker/buildx/releases/download/v0.3.1/buildx-v0.3.1.linux-amd64
 
 services:
-  - name: docker:19.03.3-dind
+  - name: docker:19.03.5-dind
+    command: ["--experimental"]   # Enable experimental features in Docker daemon
 
 stages:
   - build
   - deploy
 
-# Log in to the Docker registry before running scripts
 before_script:
-  - docker info
+  - docker version
   - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-  - export DOCKER_CLI_EXPERIMENTAL=enabled
 
-# Task: Build and test on any push except for new releases (tags)
 build-and-test:
   tags:
     - docker-build
   stage: build
   script:
-    - docker build -f cpp-opencv/Dockerfile -t test:latest cpp-opencv/   # Build only for current platform (amd64)
+    - docker build -f cpp-opencv/Dockerfile -t test:latest cpp-opencv/
   rules:
-    # Requirement: Do not run on tags (new releases)
     - if: $CI_COMMIT_TAG
       when: never
-    # Requirement: Run on any push to any branch
     - if: $CI_COMMIT_BRANCH
 
-# Task: Deploy multi-platform images when a new release tag follows semantic versioning vX.Y.Z
 release:
   tags:
     - docker-build
   stage: deploy
   before_script:
-    # Install QEMU for hardware emulation (same as your assignment)
-    - apk add --no-cache qemu-arm-static qemu-aarch64-static qemu-user-static
-    # Enable binfmt support for running emulated binaries
-    - docker run --privileged --rm tonistiigi/binfmt --install all
-    # Install buildx plugin (same as your assignment)
-    - mkdir -p ~/.docker/cli-plugins/
-    - wget -q https://github.com/docker/buildx/releases/download/v0.7.1/buildx-v0.7.1.linux-amd64 -O ~/.docker/cli-plugins/docker-buildx
-    - chmod +x ~/.docker/cli-plugins/docker-buildx
-    # Create and bootstrap builder (same as your assignment)
-    - docker buildx create --name platformbuilder --use
-    - docker buildx inspect --bootstrap
+    # Install buildx plugin
+    - mkdir -p $HOME/.docker/cli-plugins/
+    - wget -O $HOME/.docker/cli-plugins/docker-buildx $BUILDX_URL
+    - chmod a+x $HOME/.docker/cli-plugins/docker-buildx
+    
+    # Enable experimental config
+    - mkdir -p $HOME/.docker
+    
+    # Setup QEMU for cross-platform emulation
+    - docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
+    
+    # Create multi-platform builder
+    - docker buildx create --use --driver docker-container --name platform-builder
+    - docker buildx inspect --bootstrap platform-builder
+    
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
   script:
-    # Build and push multi-platform image using buildx
     - docker buildx build -f cpp-opencv/Dockerfile 
         --platform linux/amd64,linux/arm64 
-        --tag "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" 
-        --tag "$CI_REGISTRY_IMAGE":latest 
-        --push cpp-opencv/   # Build both platforms and push to registry
+        --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG" 
+        --tag "$CI_REGISTRY_IMAGE:latest" 
+        --push cpp-opencv/
   rules:
-    # Requirement: Only execute for tags matching the pattern vX.Y.Z
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
       when: on_success
-    # Requirement: Do not execute for any other condition
     - when: never
