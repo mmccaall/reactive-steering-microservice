@@ -164,6 +164,9 @@ int32_t main(int32_t argc, char **argv) {
                 // Data structures to hold the contours
                 std::vector<std::vector<cv::Point>> contours;
                 std::vector<cv::Vec4i> hierarchy;
+                // Declare the center vectors to hold the centroids of the detected objects
+                std::vector<cv::Point> yellow_centers;
+                std::vector<cv::Point> blue_centers;
 
                 // Find contours on the yellow mask
                 // RETR_EXTERNAL gets only the outer boundaries (ignores holes inside objects)
@@ -185,7 +188,7 @@ int32_t main(int32_t argc, char **argv) {
                         if (M.m00 != 0) { // Prevent divide-by-zero
                             int cx = static_cast<int>(M.m10 / M.m00); // cx is the X-coordinate of  object's center! 
                             int cy = static_cast<int>(M.m01 / M.m00);
-                            
+                            yellow_centers.push_back(cv::Point(cx, cy)); // Push into vector yellow_centers
                             // Draw a small red dot at the center of the object
                             cv::circle(img, cv::Point(cx, cy), 5, cv::Scalar(0, 0, 255), -1);
                         }
@@ -196,6 +199,45 @@ int32_t main(int32_t argc, char **argv) {
                     }
                 }
 
+                 // ==== BLUE CONE DETECTION ====
+                std::vector<std::vector<cv::Point>> blue_contours;
+                std::vector<cv::Vec4i> blue_hierarchy;
+
+                cv::findContours(blue_mask, blue_contours, blue_hierarchy, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+
+                for (size_t i = 0; i < blue_contours.size(); i++) {
+                    double area = cv::contourArea(blue_contours[i]);
+
+                    if (area > 200) {
+                        // Draw outline in blue (BGR: 255, 0, 0)
+                        cv::drawContours(img, blue_contours, static_cast<int>(i), cv::Scalar(255, 0, 0), 2);
+
+                        // Compute centroid
+                        cv::Moments M = cv::moments(blue_contours[i]);
+                        if (M.m00 != 0) {
+                            int cx = static_cast<int>(M.m10 / M.m00);
+                            int cy = static_cast<int>(M.m01 / M.m00);
+                            blue_centers.push_back(cv::Point(cx, cy)); //push into vector blue_centers
+                            // Draw a small green dot at the center
+                            cv::circle(img, cv::Point(cx, cy), 5, cv::Scalar(0, 255, 0), -1);
+                        }
+
+                        // Bounding box
+                        cv::Rect boundingBox = cv::boundingRect(blue_contours[i]);
+                        cv::rectangle(img, boundingBox, cv::Scalar(255, 100, 0), 1);
+                    }
+                }
+
+                // ==== PRINT DETECTED CENTERS ====
+                std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
+                for (size_t i = 0; i < yellow_centers.size(); i++) {
+                    std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
+                }
+
+                std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
+                for (size_t i = 0; i < blue_centers.size(); i++) {
+                    std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
+                }
 
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
