@@ -47,11 +47,7 @@ release:
   script:
     - docker buildx create --name platformbuilder --use --driver docker-container   # ADDED: Create multi-platform builder
     - docker buildx inspect --bootstrap                                              # ADDED: Bootstrap builder with QEMU emulators
-    - docker buildx build -f cpp-opencv/Dockerfile                                   # CHANGED: Replaced docker build + push with buildx
-        --platform linux/amd64,linux/arm64                                           # ADDED: Multi-platform support
-        --tag "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" 
-        --tag "$CI_REGISTRY_IMAGE":latest                                            # ADDED: Also tag as latest
-        --push .                                                                     # CHANGED: --push replaces separate docker push
+    - docker buildx build -f cpp-opencv/Dockerfile --platform linux/amd64,linux/arm64 --tag "$CI_REGISTRY_IMAGE":"$CI_COMMIT_TAG" --tag "$CI_REGISTRY_IMAGE":latest --push .   # CHANGED: Replaced docker build + push with buildx, added multi-platform and latest tag                                                                    # CHANGED: --push replaces separate docker push
   rules:
     # Requirement: Only execute for tags matching the pattern vX.Y.Z
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
