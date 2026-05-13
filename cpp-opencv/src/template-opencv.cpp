@@ -63,10 +63,49 @@ int32_t main(int32_t argc, char **argv) {
                 // https://github.com/chrberger/libcluon/blob/master/libcluon/testsuites/TestEnvelopeConverter.cpp#L31-L40
                 std::lock_guard<std::mutex> lck(gsrMutex);
                 gsr = cluon::extractMessage<opendlv::proxy::GroundSteeringRequest>(std::move(env));
-                std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl;
+                // std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl;
             };
 
             od4.dataTrigger(opendlv::proxy::GroundSteeringRequest::ID(), onGroundSteeringRequest);
+
+            // ==== READ IR SENSORS ====
+            // Variables to store IR sensor values
+            double leftIR = 0.005;   // Default baseline (no object)
+            double rightIR = 0.005;
+            std::mutex irMutex;
+
+            // Subscriber for left IR sensor (VoltageReading with senderStamp=1)
+            // Single callback for ALL IR sensors (both left and right)
+            auto onIRReading = [&leftIR, &rightIR, &irMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(irMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::VoltageReading>(std::move(env));
+                
+                if (env.senderStamp() == 1) {
+                    leftIR = msg.voltage();
+                    // std::cout << "Left IR: " << msg.voltage() << std::endl;
+                } 
+                else if (env.senderStamp() == 3) {
+                    rightIR = msg.voltage();
+                    // std::cout << "Right IR: " << msg.voltage() << std::endl;
+                }
+                else {
+                    // maybe log unknown sender stamps (like 99)
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::VoltageReading::ID(), onIRReading);
+
+            // ==== READ DISTANCE SENSOR (FRONT) ====
+            double frontDistance = 5.0;  // Default far
+            std::mutex distanceMutex;
+
+            auto onDistanceReading = [&frontDistance, &distanceMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(distanceMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::DistanceReading>(std::move(env));
+                if (env.senderStamp() == 0) {  // Front sensor
+                    frontDistance = msg.distance();
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistanceReading);
 
             // Endless loop; end the program by pressing Ctrl-C.
             while (od4.isRunning()) {
@@ -83,8 +122,23 @@ int32_t main(int32_t argc, char **argv) {
                     cv::Mat wrapped(HEIGHT, WIDTH, CV_8UC4, sharedMemory->data());
                     img = wrapped.clone();
                 }
+
+                // ==== READ TIMESTAMP ====
+                // // << sampleTimeStamp.seconds()
+                auto timestampPair = sharedMemory->getTimeStamp();
+                cluon::data::TimeStamp sampleTimeStamp = timestampPair.second;
+
                 // (here, you can add some code to check the sampleTimePoint when the current frame was captured)
                 sharedMemory->unlock();
+
+                // ==== READ IR SENSORS WITH MUTEX ====
+                double currentLeftIR, currentRightIR, currentfrontDistance;
+                {
+                    std::lock_guard<std::mutex> lck(irMutex);
+                    currentLeftIR = leftIR;
+                    currentRightIR = rightIR;
+                    currentfrontDistance = frontDistance;
+                }
 
                 // Region of interest:
                 // Region 1: 50% to 83% of height (full width)
@@ -232,19 +286,20 @@ int32_t main(int32_t argc, char **argv) {
                 }
 
                 // ==== PRINT DETECTED CENTERS ====
-                std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
-                for (size_t i = 0; i < yellow_centers.size(); i++) {
-                    std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
-                }
+                // std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
+                // for (size_t i = 0; i < yellow_centers.size(); i++) {
+                //     std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
+                // }
 
-                std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
-                for (size_t i = 0; i < blue_centers.size(); i++) {
-                    std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
-                }
+                // std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
+                // for (size_t i = 0; i < blue_centers.size(); i++) {
+                //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
+                // }
 
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
-                    std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
+                    // std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
+                    std::cout << "Left IR = " << currentLeftIR << ", Right IR = " << currentRightIR << ", Front US = " << currentfrontDistance << " | Timestamp = " << sampleTimeStamp.seconds() << "." << sampleTimeStamp.microseconds() << std::endl;
                 }
 
                 // Display image on your screen.
@@ -252,9 +307,9 @@ int32_t main(int32_t argc, char **argv) {
                      cv::imshow(sharedMemory->name().c_str(), img);
                      cv::waitKey(1);
 
-                    // Show the binary mask directly (white = detected)
-                    cv::imshow("Yellow Mask", yellow_mask);
-                    cv::imshow("Blue Mask", blue_mask);
+                    // // Show the binary masks (white = detected)
+                    // cv::imshow("Yellow Mask", yellow_mask);
+                    // cv::imshow("Blue Mask", blue_mask);
                     cv::waitKey(1);
                 }
             }
