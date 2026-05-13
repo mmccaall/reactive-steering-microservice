@@ -103,3 +103,7 @@ add_dependencies(${PROJECT_NAME} generate_opendlv_standard_message_set_hpp)
 ################################################################################
 # Install executable.
 install(TARGETS ${PROJECT_NAME} DESTINATION bin COMPONENT ${PROJECT_NAME})
+
+# Rule for compilation
+add_compile_options(-Wno-float-equal)
+target_compile_options(template-opencv PRIVATE -Wno-float-equal)
