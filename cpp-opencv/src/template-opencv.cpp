@@ -160,30 +160,33 @@ int32_t main(int32_t argc, char **argv) {
                 yellow2_right.copyTo(yellow_mask(roi2_Right));
                 blue2_right.copyTo(blue_mask(roi2_Right));
                 
-                // ==== IDENTIFY OBJECTS ====
-                // Data structures to hold the contours
-                std::vector<std::vector<cv::Point>> contours;
-                std::vector<cv::Vec4i> hierarchy;
+                // ==== IDENTIFY OBJECTS ====                
                 // Declare the center vectors to hold the centroids of the detected objects
                 std::vector<cv::Point> yellow_centers;
                 std::vector<cv::Point> blue_centers;
+                std::vector<cv::Point> red_centers;
+
+                // ==== YELLOW CONE DETECTION ====
+                // Data structures to hold the contours
+                std::vector<std::vector<cv::Point>> yellow_contours;
+                std::vector<cv::Vec4i> yellow_hierarchy;
 
                 // Find contours on the yellow mask
                 // RETR_EXTERNAL gets only the outer boundaries (ignores holes inside objects)
                 // CHAIN_APPROX_SIMPLE compresses horizontal/vertical/diagonal segments to save memory
-                cv::findContours(yellow_mask, contours, hierarchy, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+                cv::findContours(yellow_mask, yellow_contours, yellow_hierarchy, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
                 
-                for (size_t i = 0; i < contours.size(); i++) {
+                for (size_t i = 0; i < yellow_contours.size(); i++) {
                     // 1. Calculate area to filter out noise
-                    double area = cv::contourArea(contours[i]);
+                    double area = cv::contourArea(yellow_contours[i]);
                     // Small blobs are ignored as noise. Larger blobs are real cones.
                     if (area > 200) { // Adjust this threshold based on how far away the cones are
                         
                         // 2. Draw the exact outline of the shape (Yellow color, thickness 2)
-                        cv::drawContours(img, contours, static_cast<int>(i), cv::Scalar(0, 255, 255), 2);
+                        cv::drawContours(img, yellow_contours, static_cast<int>(i), cv::Scalar(0, 255, 255), 2);
 
                         // 3. Calculate the center point (Centroid) using Image Moments
-                        cv::Moments M = cv::moments(contours[i]);
+                        cv::Moments M = cv::moments(yellow_contours[i]);
                         //m00 is the total area, m10/m00 gives the X centroid, m01/m00 gives Y.
                         if (M.m00 != 0) { // Prevent divide-by-zero
                             int cx = static_cast<int>(M.m10 / M.m00); // cx is the X-coordinate of  object's center! 
@@ -194,7 +197,7 @@ int32_t main(int32_t argc, char **argv) {
                         }
                         
                         // Optional: If you still want a box around the shape, you can add this:
-                        cv::Rect boundingBox = cv::boundingRect(contours[i]);
+                        cv::Rect boundingBox = cv::boundingRect(yellow_contours[i]);
                         cv::rectangle(img, boundingBox, cv::Scalar(0, 200, 255), 1);
                     }
                 }
@@ -208,7 +211,7 @@ int32_t main(int32_t argc, char **argv) {
                 for (size_t i = 0; i < blue_contours.size(); i++) {
                     double area = cv::contourArea(blue_contours[i]);
 
-                    if (area > 200) {
+                    if (area > 170) {
                         // Draw outline in blue (BGR: 255, 0, 0)
                         cv::drawContours(img, blue_contours, static_cast<int>(i), cv::Scalar(255, 0, 0), 2);
 
