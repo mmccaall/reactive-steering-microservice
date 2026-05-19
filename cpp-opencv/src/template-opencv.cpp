@@ -15,6 +15,11 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// FOR CSV
+#include <fstream>
+#include <iomanip>
+#include <ctime>
+
 // Include the single-file, header-only middleware libcluon to create high-performance microservices
 #include "cluon-complete.hpp"
 // Include the OpenDLV Standard Message Set that contains messages that are usually exchanged for automotive or robotic applications 
@@ -74,7 +79,7 @@ int32_t main(int32_t argc, char **argv) {
             double rightIR = 0.005;
             std::mutex irMutex;
 
-            // Subscriber for left IR sensor (VoltageReading with senderStamp=1)
+            // Subscriber for IR sensors (VoltageReading with senderStamp=1)
             // Single callback for ALL IR sensors (both left and right)
             auto onIRReading = [&leftIR, &rightIR, &irMutex](cluon::data::Envelope &&env) {
                 std::lock_guard<std::mutex> lck(irMutex);
@@ -107,6 +112,15 @@ int32_t main(int32_t argc, char **argv) {
             };
             od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistanceReading);
 
+/*             // ==== CSV LOGGING SETUP ====
+            std::ofstream steeringLog("/output/steering_output.csv", std::ios::out | std::ios::trunc); // In Docker needs mounted memory
+            if (steeringLog.is_open()) {
+                steeringLog << "timestamp_seconds,timestamp_microseconds,groundSteering\n";
+                std::clog << "Steering log opened: steering_output.csv" << std::endl;
+            } else {
+                std::cerr << "Warning: Could not open steering_output.csv for writing" << std::endl;
+            }
+ */
             // Endless loop; end the program by pressing Ctrl-C.
             while (od4.isRunning()) {
                 // OpenCV data structure to hold an image.
@@ -176,7 +190,7 @@ int32_t main(int32_t argc, char **argv) {
                 // Fill region 2 RIGHT (bottom-right: 60-100% width)
                 cv::rectangle(mask, roi2_Right, cv::Scalar(255), cv::FILLED);
 
-                // ===== COLOR FILTERING =====
+                // ==== COLOR FILTERING ====
                 // Process ONLY the regions
                 cv::Mat yellow_mask = cv::Mat::zeros(img.size(), CV_8UC1);
                 cv::Mat blue_mask = cv::Mat::zeros(img.size(), CV_8UC1);
@@ -296,6 +310,25 @@ int32_t main(int32_t argc, char **argv) {
                 //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
                 // }
 
+                // After reading all sensors
+                double finalSteering = 0.0;
+
+                // ==== PROGRESSIVE OBSTACLE AVOIDANCE (based on IR spike strength) ====
+                // ...
+
+/*                 // ==== LOG STEERING COMMAND TO CSV ====
+                if (steeringLog.is_open()) { // Open write to CSV file
+                    steeringLog << sampleTimeStamp.seconds() << ","
+                                << sampleTimeStamp.microseconds() << ","
+                                << std::fixed << std::setprecision(6) << finalSteering << "\n";
+                    steeringLog.flush();  // Ensure data is written to csv
+                }
+
+                // ==== SEND STEERING COMMAND ====
+                opendlv::proxy::GroundSteeringRequest steeringMsg; 
+                steeringMsg.groundSteering(finalSteering);
+                od4.send(steeringMsg);
+ */
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
                     // std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
@@ -312,6 +345,12 @@ int32_t main(int32_t argc, char **argv) {
                     // cv::imshow("Blue Mask", blue_mask);
                     cv::waitKey(1);
                 }
+            }
+/* 
+            if (steeringLog.is_open()) {
+                steeringLog.close();
+                std::clog << "Steering log closed. Total entries written." << std::endl;
+ */
             }
         }
         retCode = 0;
