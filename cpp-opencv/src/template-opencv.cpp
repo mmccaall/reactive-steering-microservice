@@ -99,7 +99,7 @@ int32_t main(int32_t argc, char **argv) {
             };
             od4.dataTrigger(opendlv::proxy::VoltageReading::ID(), onIRReading);
 
-            // ==== READ DISTANCE SENSOR (FRONT) ====
+            // ==== READ US DISTANCE SENSOR (FRONT) ====
             double frontDistance = 5.0;  // Default far
             std::mutex distanceMutex;
 
@@ -112,15 +112,28 @@ int32_t main(int32_t argc, char **argv) {
             };
             od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistanceReading);
 
-/*             // ==== CSV LOGGING SETUP ====
+            // ==== READ GYROSCOPE (ANGULAR VELOCITY Z) ====
+            double angularVelocityZ = 0.0;  // rad/s, positive = turning left, negative = turning right
+            std::mutex angularMutex;
+
+            auto onAngularVelocity = [&angularVelocityZ, &angularMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(angularMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::AngularVelocityReading>(std::move(env));
+                if (env.senderStamp() == 0) {  // Main gyroscope
+                    angularVelocityZ = msg.angularVelocityZ();
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::AngularVelocityReading::ID(), onAngularVelocity);
+
+            // ==== CSV LOGGING SETUP ====
             std::ofstream steeringLog("/output/steering_output.csv", std::ios::out | std::ios::trunc); // In Docker needs mounted memory
             if (steeringLog.is_open()) {
-                steeringLog << "timestamp_seconds,timestamp_microseconds,groundSteering\n";
+                steeringLog << "timestamp_seconds;timestamp_microseconds;groundSteering\n";
                 std::clog << "Steering log opened: steering_output.csv" << std::endl;
             } else {
                 std::cerr << "Warning: Could not open steering_output.csv for writing" << std::endl;
             }
- */
+ 
             // Endless loop; end the program by pressing Ctrl-C.
             while (od4.isRunning()) {
                 // OpenCV data structure to hold an image.
@@ -138,20 +151,20 @@ int32_t main(int32_t argc, char **argv) {
                 }
 
                 // ==== READ TIMESTAMP ====
-                // // << sampleTimeStamp.seconds()
                 auto timestampPair = sharedMemory->getTimeStamp();
                 cluon::data::TimeStamp sampleTimeStamp = timestampPair.second;
 
                 // (here, you can add some code to check the sampleTimePoint when the current frame was captured)
                 sharedMemory->unlock();
 
-                // ==== READ IR SENSORS WITH MUTEX ====
-                double currentLeftIR, currentRightIR, currentfrontDistance;
+                // ==== READ SENSORS WITH MUTEX ====
+                double currentLeftIR, currentRightIR, currentfrontDistance, currentAngularVelocityZ;
                 {
                     std::lock_guard<std::mutex> lck(irMutex);
                     currentLeftIR = leftIR;
                     currentRightIR = rightIR;
                     currentfrontDistance = frontDistance;
+                    currentAngularVelocityZ = angularVelocityZ;
                 }
 
                 // Region of interest:
@@ -232,7 +245,7 @@ int32_t main(int32_t argc, char **argv) {
                 // Declare the center vectors to hold the centroids of the detected objects
                 std::vector<cv::Point> yellow_centers;
                 std::vector<cv::Point> blue_centers;
-                std::vector<cv::Point> red_centers;
+                std::vector<cv::Point> red_centers; // not yet implemented
 
                 // ==== YELLOW CONE DETECTION ====
                 // Data structures to hold the contours
@@ -310,16 +323,37 @@ int32_t main(int32_t argc, char **argv) {
                 //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
                 // }
 
-                // After reading all sensors
+                // ==== STEERING ANGLE GENERATION ====
                 double finalSteering = 0.0;
+                double smoothedSteering = 0.0;
 
-                // ==== PROGRESSIVE OBSTACLE AVOIDANCE (based on IR spike strength) ====
-                // ...
+                // Simple threat calculation based of left/right Infrared sensors voltage reading spikes
+                double threat = (currentRightIR - currentLeftIR) * 2.0;
 
-/*                 // ==== LOG STEERING COMMAND TO CSV ====
+                // Front UltraSound distance urgency factor
+                double urgencyFactor = 1.0;
+                if (currentfrontDistance < 0.5 && currentfrontDistance > 0) {
+                    urgencyFactor = 2;  // Boost steering score for when a front obstacle is detected close (< 0.5m)
+                }
+                threat = threat * urgencyFactor;
+                
+                // Gyro damping (correction based on angularVelocityZ oscillation)
+                double gyroDamping = currentAngularVelocityZ / 800.0;
+                
+                // Blend
+                double rawSteering = threat + gyroDamping;
+                
+                // Heavy smoothing with recent history variable
+                // smoothedSteering = smoothedSteering * 0.5 + rawSteering * 0.5;
+                
+                // Smoothing factor
+                smoothedSteering = rawSteering * 0.5;
+                finalSteering = std::max(-0.3, std::min(0.3, smoothedSteering)); 
+
+                // ==== LOG STEERING COMMAND TO CSV ====
                 if (steeringLog.is_open()) { // Open write to CSV file
-                    steeringLog << sampleTimeStamp.seconds() << ","
-                                << sampleTimeStamp.microseconds() << ","
+                    steeringLog << sampleTimeStamp.seconds() << ";"
+                                << sampleTimeStamp.microseconds() << ";"
                                 << std::fixed << std::setprecision(6) << finalSteering << "\n";
                     steeringLog.flush();  // Ensure data is written to csv
                 }
@@ -328,11 +362,12 @@ int32_t main(int32_t argc, char **argv) {
                 opendlv::proxy::GroundSteeringRequest steeringMsg; 
                 steeringMsg.groundSteering(finalSteering);
                 od4.send(steeringMsg);
- */
+
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
                     // std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
-                    std::cout << "Left IR = " << currentLeftIR << ", Right IR = " << currentRightIR << ", Front US = " << currentfrontDistance << " | Timestamp = " << sampleTimeStamp.seconds() << "." << sampleTimeStamp.microseconds() << std::endl;
+                    // std::cout << "Left IR = " << currentLeftIR << ", Right IR = " << currentRightIR << ", Front US = " << currentfrontDistance << " | Timestamp = " << sampleTimeStamp.seconds() << "." << sampleTimeStamp.microseconds() << std::endl;
+                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering << " Threat:" << threat << " Veloc:" << gyroDamping <<std::endl;
                 }
 
                 // Display image on your screen.
@@ -346,13 +381,14 @@ int32_t main(int32_t argc, char **argv) {
                     cv::waitKey(1);
                 }
             }
-/* 
+
             if (steeringLog.is_open()) {
                 steeringLog.close();
                 std::clog << "Steering log closed. Total entries written." << std::endl;
- */
             }
+
         }
+
         retCode = 0;
     }
     return retCode;
