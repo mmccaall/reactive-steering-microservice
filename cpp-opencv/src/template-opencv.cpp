@@ -312,16 +312,18 @@ int32_t main(int32_t argc, char **argv) {
                     }
                 }
 
-                // ==== PRINT DETECTED CENTERS ====
-                // std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
-                // for (size_t i = 0; i < yellow_centers.size(); i++) {
-                //     std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
-                // }
+                if (VERBOSE) {
+                    // ==== PRINT DETECTED CENTERS ====
+                    // std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
+                    // for (size_t i = 0; i < yellow_centers.size(); i++) {
+                    //     std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
+                    // }
 
-                // std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
-                // for (size_t i = 0; i < blue_centers.size(); i++) {
-                //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
-                // }
+                    // std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
+                    // for (size_t i = 0; i < blue_centers.size(); i++) {
+                    //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
+                    // }
+                }
 
                 // ==== STEERING ANGLE GENERATION ====
                 double finalSteering = 0.0;
@@ -342,13 +344,12 @@ int32_t main(int32_t argc, char **argv) {
                 
                 // Blend
                 double rawSteering = threat + gyroDamping;
-                
-                // Heavy smoothing with recent history variable
-                // smoothedSteering = smoothedSteering * 0.5 + rawSteering * 0.5;
-                
+                                
                 // Smoothing factor
                 smoothedSteering = rawSteering * 0.5;
                 finalSteering = std::max(-0.3, std::min(0.3, smoothedSteering)); 
+                // ^^^^
+                // STEERING ANGLE 
 
                 // ==== LOG STEERING COMMAND TO CSV ====
                 if (steeringLog.is_open()) { // Open write to CSV file
@@ -365,15 +366,12 @@ int32_t main(int32_t argc, char **argv) {
 
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
-                    // std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
-                    // std::cout << "Left IR = " << currentLeftIR << ", Right IR = " << currentRightIR << ", Front US = " << currentfrontDistance << " | Timestamp = " << sampleTimeStamp.seconds() << "." << sampleTimeStamp.microseconds() << std::endl;
-                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering << " Threat:" << threat << " Veloc:" << gyroDamping <<std::endl;
+                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering <<std::endl; // for debuging: << " Threat:" << threat << " Veloc:" << gyroDamping
                 }
 
                 // Display image on your screen.
                 if (VERBOSE) {
-                     cv::imshow(sharedMemory->name().c_str(), img);
-                     cv::waitKey(1);
+                     cv::imshow(sharedMemory->name().c_str(), img); // display object detection visualisation 
 
                     // // Show the binary masks (white = detected)
                     // cv::imshow("Yellow Mask", yellow_mask);
