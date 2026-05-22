@@ -261,7 +261,7 @@ int32_t main(int32_t argc, char **argv) {
                     // 1. Calculate area to filter out noise
                     double area = cv::contourArea(yellow_contours[i]);
                     // Small blobs are ignored as noise. Larger blobs are real cones.
-                    if (area > 200) { // Adjust this threshold based on how far away the cones are
+                    if (area > 250) { // Adjust this threshold based on how far away the cones are
                         
                         // 2. Draw the exact outline of the shape (Yellow color, thickness 2)
                         cv::drawContours(img, yellow_contours, static_cast<int>(i), cv::Scalar(0, 255, 255), 2);
