@@ -15,6 +15,11 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// FOR CSV log
+#include <fstream>
+#include <iomanip>
+#include <ctime>
+
 // Include the single-file, header-only middleware libcluon to create high-performance microservices
 #include "cluon-complete.hpp"
 // Include the OpenDLV Standard Message Set that contains messages that are usually exchanged for automotive or robotic applications 
@@ -46,6 +51,7 @@ int32_t main(int32_t argc, char **argv) {
         const uint32_t WIDTH{static_cast<uint32_t>(std::stoi(commandlineArguments["width"]))};
         const uint32_t HEIGHT{static_cast<uint32_t>(std::stoi(commandlineArguments["height"]))};
         const bool VERBOSE{commandlineArguments.count("verbose") != 0};
+        const bool LOG_CSV{commandlineArguments.count("csv") != 0};
 
         // Attach to the shared memory.
         std::unique_ptr<cluon::SharedMemory> sharedMemory{new cluon::SharedMemory{NAME}};
@@ -63,11 +69,75 @@ int32_t main(int32_t argc, char **argv) {
                 // https://github.com/chrberger/libcluon/blob/master/libcluon/testsuites/TestEnvelopeConverter.cpp#L31-L40
                 std::lock_guard<std::mutex> lck(gsrMutex);
                 gsr = cluon::extractMessage<opendlv::proxy::GroundSteeringRequest>(std::move(env));
-                std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl;
+                // std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl; // Original groundSteering from recording
             };
 
             od4.dataTrigger(opendlv::proxy::GroundSteeringRequest::ID(), onGroundSteeringRequest);
 
+            // ==== READ IR SENSORS ====
+            // Variables to store IR sensor values
+            double leftIR = 0.005;   // Default baseline (no object)
+            double rightIR = 0.005;
+            std::mutex irMutex;
+
+            // Subscriber for IR sensors (VoltageReading with senderStamp=1)
+            // Single callback for ALL IR sensors (both left and right)
+            auto onIRReading = [&leftIR, &rightIR, &irMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(irMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::VoltageReading>(std::move(env));
+                
+                if (env.senderStamp() == 1) {
+                    leftIR = msg.voltage();
+                    // std::cout << "Left IR: " << msg.voltage() << std::endl;
+                } 
+                else if (env.senderStamp() == 3) {
+                    rightIR = msg.voltage();
+                    // std::cout << "Right IR: " << msg.voltage() << std::endl;
+                }
+                else {
+                    // maybe log unknown sender stamps (like 99)
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::VoltageReading::ID(), onIRReading);
+
+            // ==== READ US DISTANCE SENSOR (FRONT) ====
+            double frontDistance = 5.0;  // default far
+            std::mutex distanceMutex;
+
+            auto onDistanceReading = [&frontDistance, &distanceMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(distanceMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::DistanceReading>(std::move(env));
+                if (env.senderStamp() == 0) {  // Front sensor
+                    frontDistance = msg.distance();
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistanceReading);
+
+            // ==== READ GYROSCOPE (ANGULAR VELOCITY Z) ====
+            double angularVelocityZ = 0.0;  // rad/s
+            std::mutex angularMutex;
+
+            auto onAngularVelocity = [&angularVelocityZ, &angularMutex](cluon::data::Envelope &&env) {
+                std::lock_guard<std::mutex> lck(angularMutex);
+                auto msg = cluon::extractMessage<opendlv::proxy::AngularVelocityReading>(std::move(env));
+                if (env.senderStamp() == 0) {  // Main gyroscope
+                    angularVelocityZ = msg.angularVelocityZ();
+                }
+            };
+            od4.dataTrigger(opendlv::proxy::AngularVelocityReading::ID(), onAngularVelocity);
+
+            // ==== CSV LOGGING SETUP ====
+            std::ofstream steeringLog;
+            if(LOG_CSV) {
+                steeringLog.open("/output/steering_output.csv", std::ios::out | std::ios::trunc); // In Docker it needs mounted memory
+                if (steeringLog.is_open()) {
+                    steeringLog << "timestamp_seconds;timestamp_microseconds;groundSteering\n";
+                    std::clog << "Steering log opened: steering_output.csv" << std::endl;
+                } else {
+                    std::cerr << "Warning: Could not open steering_output.csv for writing" << std::endl;
+                }
+            }
+ 
             // Endless loop; end the program by pressing Ctrl-C.
             while (od4.isRunning()) {
                 // OpenCV data structure to hold an image.
@@ -83,9 +153,28 @@ int32_t main(int32_t argc, char **argv) {
                     cv::Mat wrapped(HEIGHT, WIDTH, CV_8UC4, sharedMemory->data());
                     img = wrapped.clone();
                 }
+
+                // ==== READ TIMESTAMP ====
+                auto timestampPair = sharedMemory->getTimeStamp();
+                cluon::data::TimeStamp sampleTimeStamp = timestampPair.second;
+
                 // (here, you can add some code to check the sampleTimePoint when the current frame was captured)
                 sharedMemory->unlock();
 
+                // ==== READ SENSORS WITH MUTEX ====
+                double currentLeftIR, currentRightIR, currentfrontDistance, currentAngularVelocityZ;
+                {
+                    std::lock_guard<std::mutex> lck(irMutex);
+                    currentLeftIR = leftIR;
+                    currentRightIR = rightIR;
+                    currentfrontDistance = frontDistance;
+                    currentAngularVelocityZ = angularVelocityZ;
+                }
+
+                /*
+                //_ _ _ _ _ OBJECT DETECTION (deprecated) _ _ _ _ _
+
+                // ==== HSV COLOR MASKING ====
                 // Region of interest:
                 // Region 1: 50% to 83% of height (full width)
                 int startY1 = static_cast<int>(img.rows * 0.50);
@@ -122,7 +211,7 @@ int32_t main(int32_t argc, char **argv) {
                 // Fill region 2 RIGHT (bottom-right: 60-100% width)
                 cv::rectangle(mask, roi2_Right, cv::Scalar(255), cv::FILLED);
 
-                // ===== COLOR FILTERING =====
+                // ==== COLOR FILTERING ====
                 // Process ONLY the regions
                 cv::Mat yellow_mask = cv::Mat::zeros(img.size(), CV_8UC1);
                 cv::Mat blue_mask = cv::Mat::zeros(img.size(), CV_8UC1);
@@ -164,7 +253,7 @@ int32_t main(int32_t argc, char **argv) {
                 // Declare the center vectors to hold the centroids of the detected objects
                 std::vector<cv::Point> yellow_centers;
                 std::vector<cv::Point> blue_centers;
-                std::vector<cv::Point> red_centers;
+                std::vector<cv::Point> red_centers; // not yet implemented
 
                 // ==== YELLOW CONE DETECTION ====
                 // Data structures to hold the contours
@@ -180,7 +269,7 @@ int32_t main(int32_t argc, char **argv) {
                     // 1. Calculate area to filter out noise
                     double area = cv::contourArea(yellow_contours[i]);
                     // Small blobs are ignored as noise. Larger blobs are real cones.
-                    if (area > 200) { // Adjust this threshold based on how far away the cones are
+                    if (area > 250) { // Adjust this threshold based on how far away the cones are
                         
                         // 2. Draw the exact outline of the shape (Yellow color, thickness 2)
                         cv::drawContours(img, yellow_contours, static_cast<int>(i), cv::Scalar(0, 255, 255), 2);
@@ -231,34 +320,86 @@ int32_t main(int32_t argc, char **argv) {
                     }
                 }
 
-                // ==== PRINT DETECTED CENTERS ====
-                std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
-                for (size_t i = 0; i < yellow_centers.size(); i++) {
-                    std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
+                if (VERBOSE) {
+                    // ==== PRINT DETECTED CENTERS ====
+                    // std::cout << "Yellow cone centers (" << yellow_centers.size() << " detected):" << std::endl;
+                    // for (size_t i = 0; i < yellow_centers.size(); i++) {
+                    //     std::cout << "  Yellow[" << i << "]: x=" << yellow_centers[i].x << ", y=" << yellow_centers[i].y << std::endl;
+                    // }
+
+                    // std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
+                    // for (size_t i = 0; i < blue_centers.size(); i++) {
+                    //     std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
+                    // }
                 }
 
-                std::cout << "Blue cone centers (" << blue_centers.size() << " detected):" << std::endl;
-                for (size_t i = 0; i < blue_centers.size(); i++) {
-                    std::cout << "  Blue[" << i << "]: x=" << blue_centers[i].x << ", y=" << blue_centers[i].y << std::endl;
+                //_ _ _ _ _ END OBJECT DETECTION (deprecated) _ _ _ _ _
+                */
+
+                // ==== STEERING ANGLE GENERATION ====
+                double finalSteering = 0.0;
+                double smoothedSteering = 0.0;
+
+                // Simple threat calculation based of left/right Infrared sensors voltage reading spikes
+                double threat = (currentRightIR - currentLeftIR) * 2.0;
+
+                // Front UltraSound distance urgency factor
+                double urgencyFactor = 1.0;
+                if (currentfrontDistance < 0.5 && currentfrontDistance > 0) {
+                    urgencyFactor = 2;  // Boost steering score for when a front obstacle is detected close (< 0.5m)
                 }
+                threat = threat * urgencyFactor;
+                
+                // Gyro damping (correction based on angularVelocityZ oscillation)
+                double gyroDamping = currentAngularVelocityZ / 800.0;
+                
+                // Blend
+                double rawSteering = threat + gyroDamping;
+                                
+                // Smoothing factor
+                smoothedSteering = rawSteering * 0.5;
+                finalSteering = std::max(-0.3, std::min(0.3, smoothedSteering)); 
+                // ^^^^
+                // STEERING ANGLE 
+
+                // ==== LOG STEERING COMMAND TO CSV ====
+                if (steeringLog.is_open()) { // Open write to CSV file
+                    steeringLog << sampleTimeStamp.seconds() << ";"
+                                << sampleTimeStamp.microseconds() << ";"
+                                << std::fixed << std::setprecision(6) << finalSteering << "\n";
+                    steeringLog.flush();  // Ensure data is written to csv
+                }
+
+                // ==== SEND STEERING COMMAND ====
+                opendlv::proxy::GroundSteeringRequest steeringMsg; 
+                steeringMsg.groundSteering(finalSteering);
+                od4.send(steeringMsg);
 
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
-                    std::cout << "main: groundSteering = " << gsr.groundSteering() << std::endl;
+                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering <<std::endl; // for debuging: << " Threat:" << threat << " Veloc:" << gyroDamping
                 }
 
                 // Display image on your screen.
                 if (VERBOSE) {
-                     cv::imshow(sharedMemory->name().c_str(), img);
-                     cv::waitKey(1);
+                    cv::imshow(sharedMemory->name().c_str(), img); 
 
-                    // Show the binary mask directly (white = detected)
-                    cv::imshow("Yellow Mask", yellow_mask);
-                    cv::imshow("Blue Mask", blue_mask);
+                    // // Show the binary masks (white = detected)
+                    // cv::imshow("Yellow Mask", yellow_mask);
+                    // cv::imshow("Blue Mask", blue_mask);
+                    // cv::imshow(sharedMemory->name().c_str(), img); // Displays object detection if object detection enabled
                     cv::waitKey(1);
                 }
             }
+
+            // Close csv log
+            if (steeringLog.is_open()) {
+                steeringLog.close();
+                std::clog << "Steering csv log closed. Total entries written." << std::endl;
+            }
+
         }
+
         retCode = 0;
     }
     return retCode;
