@@ -15,7 +15,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// FOR CSV
+// FOR CSV log
 #include <fstream>
 #include <iomanip>
 #include <ctime>
@@ -51,6 +51,7 @@ int32_t main(int32_t argc, char **argv) {
         const uint32_t WIDTH{static_cast<uint32_t>(std::stoi(commandlineArguments["width"]))};
         const uint32_t HEIGHT{static_cast<uint32_t>(std::stoi(commandlineArguments["height"]))};
         const bool VERBOSE{commandlineArguments.count("verbose") != 0};
+        const bool LOG_CSV{commandlineArguments.count("csv") != 0};
 
         // Attach to the shared memory.
         std::unique_ptr<cluon::SharedMemory> sharedMemory{new cluon::SharedMemory{NAME}};
@@ -68,7 +69,7 @@ int32_t main(int32_t argc, char **argv) {
                 // https://github.com/chrberger/libcluon/blob/master/libcluon/testsuites/TestEnvelopeConverter.cpp#L31-L40
                 std::lock_guard<std::mutex> lck(gsrMutex);
                 gsr = cluon::extractMessage<opendlv::proxy::GroundSteeringRequest>(std::move(env));
-                // std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl;
+                // std::cout << "lambda: groundSteering = " << gsr.groundSteering() << std::endl; // Original groundSteering from recording
             };
 
             od4.dataTrigger(opendlv::proxy::GroundSteeringRequest::ID(), onGroundSteeringRequest);
@@ -100,7 +101,7 @@ int32_t main(int32_t argc, char **argv) {
             od4.dataTrigger(opendlv::proxy::VoltageReading::ID(), onIRReading);
 
             // ==== READ US DISTANCE SENSOR (FRONT) ====
-            double frontDistance = 5.0;  // Default far
+            double frontDistance = 5.0;  // default far
             std::mutex distanceMutex;
 
             auto onDistanceReading = [&frontDistance, &distanceMutex](cluon::data::Envelope &&env) {
@@ -113,7 +114,7 @@ int32_t main(int32_t argc, char **argv) {
             od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistanceReading);
 
             // ==== READ GYROSCOPE (ANGULAR VELOCITY Z) ====
-            double angularVelocityZ = 0.0;  // rad/s, positive = turning left, negative = turning right
+            double angularVelocityZ = 0.0;  // rad/s
             std::mutex angularMutex;
 
             auto onAngularVelocity = [&angularVelocityZ, &angularMutex](cluon::data::Envelope &&env) {
@@ -126,12 +127,15 @@ int32_t main(int32_t argc, char **argv) {
             od4.dataTrigger(opendlv::proxy::AngularVelocityReading::ID(), onAngularVelocity);
 
             // ==== CSV LOGGING SETUP ====
-            std::ofstream steeringLog("/output/steering_output.csv", std::ios::out | std::ios::trunc); // In Docker needs mounted memory
-            if (steeringLog.is_open()) {
-                steeringLog << "timestamp_seconds;timestamp_microseconds;groundSteering\n";
-                std::clog << "Steering log opened: steering_output.csv" << std::endl;
-            } else {
-                std::cerr << "Warning: Could not open steering_output.csv for writing" << std::endl;
+            std::ofstream steeringLog;
+            if(LOG_CSV) {
+                steeringLog.open("/output/steering_output.csv", std::ios::out | std::ios::trunc); // In Docker it needs mounted memory
+                if (steeringLog.is_open()) {
+                    steeringLog << "timestamp_seconds;timestamp_microseconds;groundSteering\n";
+                    std::clog << "Steering log opened: steering_output.csv" << std::endl;
+                } else {
+                    std::cerr << "Warning: Could not open steering_output.csv for writing" << std::endl;
+                }
             }
  
             // Endless loop; end the program by pressing Ctrl-C.
@@ -167,6 +171,10 @@ int32_t main(int32_t argc, char **argv) {
                     currentAngularVelocityZ = angularVelocityZ;
                 }
 
+                /*
+                //_ _ _ _ _ OBJECT DETECTION (deprecated) _ _ _ _ _
+
+                // ==== HSV COLOR MASKING ====
                 // Region of interest:
                 // Region 1: 50% to 83% of height (full width)
                 int startY1 = static_cast<int>(img.rows * 0.50);
@@ -325,6 +333,9 @@ int32_t main(int32_t argc, char **argv) {
                     // }
                 }
 
+                //_ _ _ _ _ END OBJECT DETECTION (deprecated) _ _ _ _ _
+                */
+
                 // ==== STEERING ANGLE GENERATION ====
                 double finalSteering = 0.0;
                 double smoothedSteering = 0.0;
@@ -371,18 +382,20 @@ int32_t main(int32_t argc, char **argv) {
 
                 // Display image on your screen.
                 if (VERBOSE) {
-                     cv::imshow(sharedMemory->name().c_str(), img); // display object detection visualisation 
+                    cv::imshow(sharedMemory->name().c_str(), img); 
 
                     // // Show the binary masks (white = detected)
                     // cv::imshow("Yellow Mask", yellow_mask);
                     // cv::imshow("Blue Mask", blue_mask);
+                    // cv::imshow(sharedMemory->name().c_str(), img); // Displays object detection if object detection enabled
                     cv::waitKey(1);
                 }
             }
 
+            // Close csv log
             if (steeringLog.is_open()) {
                 steeringLog.close();
-                std::clog << "Steering log closed. Total entries written." << std::endl;
+                std::clog << "Steering csv log closed. Total entries written." << std::endl;
             }
 
         }
