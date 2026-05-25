@@ -377,7 +377,7 @@ int32_t main(int32_t argc, char **argv) {
 
                 {
                     std::lock_guard<std::mutex> lck(gsrMutex);
-                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering <<std::endl; // for debuging: << " Threat:" << threat << " Veloc:" << gyroDamping
+                    std::cout << std::fixed << std::setprecision(8) << "group_09;" << sampleTimeStamp.seconds() << sampleTimeStamp.microseconds() << ";" << finalSteering <<std::endl;
                 }
 
                 // Display image on your screen.
